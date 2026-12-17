@@ -1,0 +1,22 @@
+# Docs de référence copiés localement (hors suivi Git)
+docs/reference/
+
+# Builds & artefacts Android
+*.apk
+*.aab
+*.sha256
+app/build/
+
+# Secrets & Keystores Android (NE JAMAIS COMMITER)
+*.jks
+*.keystore
+key.properties
+**/key.properties
+
+# Échecs de golden tests
+**/test/screenshots/failures/
+
+# Divers OS/IDE
+.DS_Store
+.idea/
+*.iml
