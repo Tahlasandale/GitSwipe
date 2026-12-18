@@ -195,11 +195,11 @@
         </div>
         
         <nav class="flex gap-2">
-            <button id="btn-trending" title="Trending" class="glass-btn p-2.5 rounded-xl text-white">
+            <button id="btn-trending" title="Tendances" class="glass-btn p-2.5 rounded-xl text-white">
                 <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
             </button>
-            <button id="btn-random" title="Discover Chaos" class="glass-btn p-2.5 rounded-xl text-white/70">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><circle cx="15.5" cy="8.5" r="1.5"/><circle cx="8.5" cy="15.5" r="1.5"/><circle cx="15.5" cy="15.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/></svg>
+            <button id="btn-random" title="Pour toi" class="glass-btn p-2.5 rounded-xl text-white/70">
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
             </button>
             <button id="btn-interests" title="Centres d'intérêt" class="glass-btn p-2.5 rounded-xl text-purple-300 hover:text-purple-200 hover:border-purple-500/50 relative">
                 <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
@@ -323,7 +323,7 @@
     <div id="tags-modal" class="hidden fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
         <div class="glass-panel p-6 max-w-md w-full rounded-3xl border border-white/20 shadow-2xl flex flex-col h-[80vh] max-h-[600px]">
             <h3 class="font-bold text-2xl mb-2 text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-400">Chaos Matrix</h3>
-            <p class="text-xs mb-6 text-white/50">Tune the algorithm. Define keywords for Random discovery.</p>
+            <p class="text-xs mb-6 text-white/50">Affinez l'algorithme : définissez vos centres d'intérêt pour le mode « Pour toi ».</p>
             
             <button id="ai-tags-btn" class="w-full mb-6 glass-btn border-purple-500/30 hover:border-purple-500/80 hover:bg-purple-500/10 text-purple-300 rounded-xl py-3.5 font-bold text-sm transition-all flex items-center justify-center gap-2">
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10H12V2z"/><path d="M12 2a10 10 0 0 1 10 10"/><path d="M12 22a10 10 0 0 1-10-10"/></svg>
@@ -382,6 +382,7 @@
 
             <div class="flex flex-col gap-3">
                 <button id="save-config" class="w-full bg-white text-black rounded-xl py-3.5 font-bold text-sm hover:bg-white/90 transition-all">Save Configuration</button>
+                <button id="reset-for-you-btn" class="w-full glass-btn rounded-xl py-2.5 text-xs font-medium text-white/70 hover:bg-white/10 border-transparent">Réinitialiser le profil « Pour toi »</button>
                 <button id="clear-config" class="w-full glass-btn rounded-xl py-2.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 border-transparent">Factory Reset</button>
                 <button id="close-modal" class="w-full glass-btn rounded-xl py-3.5 text-sm font-medium text-white/70 mt-2">Close</button>
             </div>
@@ -410,6 +411,321 @@
         let chaosTags = [];
         try { chaosTags = JSON.parse(localStorage.getItem('gs_chaos_tags')) || defaultTags; } 
         catch (e) { chaosTags = defaultTags; }
+
+        // --- "Pour toi" 3-Tier Personalization Engine (Thompson Sampling + Co-Starring + Gemini + MMR) ---
+        const FOR_YOU_STORAGE_KEY = 'gs_for_you_profile';
+        const SEEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+        const COSTAR_TTL_MS = 24 * 60 * 60 * 1000;
+        const GEMINI_QUERY_TTL_MS = 12 * 60 * 60 * 1000;
+        const FOR_YOU_DISCOUNT = 0.97;
+        const MMR_LAMBDA = 0.75;
+        let cardShownAt = Date.now();
+        let readmeReadReportedForId = null;
+        let isRefreshingCoStar = false;
+        let isRefreshingGeminiQueries = false;
+
+        const createEmptyForYouProfile = () => ({
+            schemaVersion: 1,
+            topicArms: {},
+            languageArms: {},
+            dislikedOwners: {},
+            seenIds: {},
+            recentLikes: [],
+            recentDislikes: [],
+            coStarScores: {},
+            coStarCandidates: [],
+            coStarUpdatedAtMs: 0,
+            geminiQueries: [],
+            geminiUpdatedAtMs: 0
+        });
+
+        let forYouProfile = createEmptyForYouProfile();
+        try {
+            const rawFy = JSON.parse(localStorage.getItem(FOR_YOU_STORAGE_KEY));
+            if (rawFy && typeof rawFy === 'object') {
+                forYouProfile = { ...createEmptyForYouProfile(), ...rawFy };
+            }
+        } catch (e) {}
+
+        const saveForYouProfile = () => {
+            try { localStorage.setItem(FOR_YOU_STORAGE_KEY, JSON.stringify(forYouProfile)); } catch (e) {}
+        };
+
+        const sampleStandardNormal = () => {
+            const u1 = Math.max(1e-12, Math.random());
+            const u2 = Math.random();
+            return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+        };
+
+        const sampleGamma = (shape) => {
+            if (shape < 1.0) {
+                const u = Math.max(1e-12, Math.random());
+                return sampleGamma(shape + 1.0) * Math.pow(u, 1.0 / shape);
+            }
+            const d = shape - 1.0 / 3.0;
+            const c = 1.0 / Math.sqrt(9.0 * d);
+            while (true) {
+                const x = sampleStandardNormal();
+                const vBase = 1.0 + c * x;
+                if (vBase <= 0) continue;
+                const v = vBase * vBase * vBase;
+                const u = Math.max(1e-12, Math.random());
+                const x2 = x * x;
+                if (u < 1.0 - 0.0331 * x2 * x2) return d * v;
+                if (Math.log(u) < 0.5 * x2 + d * (1.0 - v + Math.log(v))) return d * v;
+            }
+        };
+
+        const sampleBeta = (alpha = 1.0, beta = 1.0) => {
+            const a = alpha <= 0 ? 1.0 : alpha;
+            const b = beta <= 0 ? 1.0 : beta;
+            const x = sampleGamma(a);
+            const y = sampleGamma(b);
+            return x + y <= 0 ? a / (a + b) : Math.min(1, Math.max(0, x / (x + y)));
+        };
+
+        const updateArm = (armsMap, key, reward = 0, penalty = 0) => {
+            if (!key) return;
+            const prev = armsMap[key] || { alpha: 1.0, beta: 1.0 };
+            armsMap[key] = {
+                alpha: Math.min(500, Math.max(1.0, prev.alpha * FOR_YOU_DISCOUNT)) + reward,
+                beta: Math.min(500, Math.max(1.0, prev.beta * FOR_YOU_DISCOUNT)) + penalty
+            };
+        };
+
+        const pruneSeenIds = () => {
+            const cutoff = Date.now() - SEEN_TTL_MS;
+            const entries = Object.entries(forYouProfile.seenIds || {}).filter(([, ts]) => ts >= cutoff);
+            if (entries.length > 2000) {
+                entries.sort((a, b) => b[1] - a[1]);
+                forYouProfile.seenIds = Object.fromEntries(entries.slice(0, 2000));
+            } else {
+                forYouProfile.seenIds = Object.fromEntries(entries);
+            }
+        };
+
+        const extractRepoSignals = (repo) => {
+            if (Array.isArray(repo.topics) && repo.topics.length > 0) {
+                return repo.topics.map(t => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 6);
+            }
+            return extractLocalTopics([repo]).slice(0, 4);
+        };
+
+        const seedForYouProfile = (vaultRepos) => {
+            chaosTags.forEach(raw => {
+                const t = String(raw).trim().toLowerCase();
+                if (t && !forYouProfile.topicArms[t]) {
+                    forYouProfile.topicArms[t] = { alpha: 2.5, beta: 1.0 };
+                }
+            });
+            (vaultRepos || []).slice(0, 40).forEach(r => {
+                const lang = (r.language || '').trim().toLowerCase();
+                if (lang) {
+                    const prev = forYouProfile.languageArms[lang] || { alpha: 1.0, beta: 1.0 };
+                    if (prev.alpha + prev.beta < 6.0) {
+                        forYouProfile.languageArms[lang] = { alpha: prev.alpha + 0.5, beta: prev.beta };
+                    }
+                }
+                (r.topics || []).slice(0, 5).forEach(rawTopic => {
+                    const t = String(rawTopic).trim().toLowerCase();
+                    if (t) {
+                        const prev = forYouProfile.topicArms[t] || { alpha: 1.0, beta: 1.0 };
+                        if (prev.alpha + prev.beta < 6.0) {
+                            forYouProfile.topicArms[t] = { alpha: prev.alpha + 0.4, beta: prev.beta };
+                        }
+                    }
+                });
+            });
+            saveForYouProfile();
+        };
+
+        const recordForYouFeedback = (repo, signal) => {
+            if (!repo) return;
+            let reward = 0, penalty = 0, markSeen = false, isNeg = false;
+            if (signal === 'star') { reward = 1.0; markSeen = true; }
+            else if (signal === 'aiChat') { reward = 0.8; }
+            else if (signal === 'openRepo') { reward = 0.5; }
+            else if (signal === 'readmeRead') { reward = 0.3; }
+            else if (signal === 'skipFast') { penalty = 1.0; markSeen = true; isNeg = true; }
+            else if (signal === 'skipSlow') { penalty = 0.4; markSeen = true; isNeg = true; }
+
+            extractRepoSignals(repo).forEach(t => updateArm(forYouProfile.topicArms, t, reward, penalty));
+            const lang = (repo.language || '').trim().toLowerCase();
+            if (lang) updateArm(forYouProfile.languageArms, lang, reward, penalty);
+
+            if (signal === 'skipFast' && repo.owner?.login) {
+                const owner = repo.owner.login.toLowerCase();
+                forYouProfile.dislikedOwners[owner] = (forYouProfile.dislikedOwners[owner] || 0) + 1;
+            }
+            if (markSeen) {
+                forYouProfile.seenIds[repo.id] = Date.now();
+                pruneSeenIds();
+            }
+            const summary = { fullName: repo.full_name || `${repo.owner?.login}/${repo.name}`, language: repo.language || null, topics: (repo.topics || []).slice(0, 5) };
+            if (signal === 'star' || signal === 'aiChat') {
+                forYouProfile.recentLikes = [summary, ...(forYouProfile.recentLikes || []).filter(x => x.fullName !== summary.fullName)].slice(0, 15);
+            } else if (isNeg) {
+                forYouProfile.recentDislikes = [summary, ...(forYouProfile.recentDislikes || []).filter(x => x.fullName !== summary.fullName)].slice(0, 15);
+            }
+            saveForYouProfile();
+        };
+
+        const refreshCoStarringInBackground = async (vaultRepos) => {
+            if (!ghToken || !vaultRepos || vaultRepos.length === 0 || isRefreshingCoStar) return;
+            if (Date.now() - (forYouProfile.coStarUpdatedAtMs || 0) < COSTAR_TTL_MS) return;
+            isRefreshingCoStar = true;
+            try {
+                const niche = vaultRepos.filter(r => r.stargazers_count >= 100 && r.stargazers_count <= 5000).slice(0, 2);
+                const seeds = niche.length >= 2 ? niche : [...niche, ...vaultRepos.filter(r => !niche.some(n => n.id === r.id)).slice(0, 2 - niche.length)];
+                const logins = new Set();
+                for (const seed of seeds) {
+                    const res = await fetchGithub(`https://api.github.com/repos/${seed.owner.login}/${seed.name}/stargazers?per_page=5`);
+                    if (res.ok) (await res.json()).forEach(u => u?.login && logins.add(u.login));
+                }
+                const counts = {}, repoById = {};
+                const users = Array.from(logins).slice(0, 10);
+                for (let i = 0; i < users.length; i += 5) {
+                    const batch = users.slice(i, i + 5);
+                    const lists = await Promise.all(batch.map(u => fetchGithub(`https://api.github.com/users/${u}/starred?per_page=20`).then(r => r.ok ? r.json() : []).catch(() => [])));
+                    lists.flat().forEach(r => {
+                        if (!r || !r.id) return;
+                        counts[r.id] = (counts[r.id] || 0) + 1;
+                        if (!repoById[r.id]) repoById[r.id] = r;
+                    });
+                }
+                const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 30);
+                forYouProfile.coStarScores = Object.fromEntries(top);
+                forYouProfile.coStarCandidates = top.map(([id]) => repoById[id]).filter(Boolean);
+                forYouProfile.coStarUpdatedAtMs = Date.now();
+                saveForYouProfile();
+            } catch (e) {} finally { isRefreshingCoStar = false; }
+        };
+
+        const refreshGeminiForYouQueries = async () => {
+            const totalInteractions = (forYouProfile.recentLikes?.length || 0) + (forYouProfile.recentDislikes?.length || 0);
+            if (!geminiKey || totalInteractions < 3 || isRefreshingGeminiQueries) return;
+            if (Date.now() - (forYouProfile.geminiUpdatedAtMs || 0) < GEMINI_QUERY_TTL_MS && (forYouProfile.geminiQueries?.length || 0) > 0) return;
+            isRefreshingGeminiQueries = true;
+            try {
+                const liked = (forYouProfile.recentLikes || []).slice(0, 10).map(r => `${r.fullName} (${r.language || '?'}): ${(r.topics || []).join(', ')}`).join('\n');
+                const disliked = (forYouProfile.recentDislikes || []).slice(0, 10).map(r => `${r.fullName} (${r.language || '?'}): ${(r.topics || []).join(', ')}`).join('\n');
+                const prompt = `Based on this developer GitHub swipe history:\nLIKED:\n${liked}\nSKIPPED:\n${disliked}\nINTEREST TAGS: ${chaosTags.slice(0, 15).join(', ')}\nSuggest 4 fresh GitHub search combinations exploring adjacent niches while avoiding skipped patterns. Return ONLY a raw JSON array of objects: [{"topic":"lowercase-topic","language":"optional-lang","stars":"100..3000"}]`;
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                    const match = raw.match(/\[[\s\S]*?\]/);
+                    if (match) {
+                        const parsed = JSON.parse(match[0]);
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            forYouProfile.geminiQueries = parsed.slice(0, 4);
+                            forYouProfile.geminiUpdatedAtMs = Date.now();
+                            saveForYouProfile();
+                        }
+                    }
+                }
+            } catch (e) {} finally { isRefreshingGeminiQueries = false; }
+        };
+
+        const thompsonPick = (keys, armsMap) => {
+            if (!keys.length) return null;
+            let bestKey = null, bestDraw = -1;
+            keys.forEach(k => {
+                const arm = armsMap[k] || { alpha: 1.0, beta: 1.0 };
+                const draw = sampleBeta(arm.alpha, arm.beta);
+                if (draw > bestDraw) { bestDraw = draw; bestKey = k; }
+            });
+            return bestKey;
+        };
+
+        const buildForYouQueries = () => {
+            const d = new Date(); d.setMonth(d.getMonth() - 6);
+            const pushedDate = d.toISOString().split('T')[0];
+            const randStars = () => { const r = Math.random(); return r < 0.35 ? 'stars:100..800' : r > 0.75 ? 'stars:>3000' : 'stars:500..4000'; };
+            const topicCandidates = Array.from(new Set([...Object.keys(forYouProfile.topicArms || {}), ...chaosTags.map(t => String(t).trim().toLowerCase()).filter(Boolean)]));
+            const pickedTopic = thompsonPick(topicCandidates, forYouProfile.topicArms || {}) || 'cli';
+            const langKeys = Object.keys(forYouProfile.languageArms || {});
+            const pickedLang = langKeys.length > 0 && Math.random() < 0.65 ? thompsonPick(langKeys, forYouProfile.languageArms) : null;
+            const topicClause = pickedTopic.includes(' ') ? `"${pickedTopic}"` : `topic:${pickedTopic}`;
+            const langClause = pickedLang ? `language:${pickedLang}` : '';
+            const queries = [{ q: `${topicClause} ${langClause} ${randStars()} pushed:>${pushedDate} archived:false`.replace(/\s+/g, ' ').trim(), sort: Math.random() > 0.5 ? 'stars' : 'updated' }];
+
+            if (Date.now() - (forYouProfile.geminiUpdatedAtMs || 0) < GEMINI_QUERY_TTL_MS && (forYouProfile.geminiQueries?.length || 0) > 0) {
+                const g = forYouProfile.geminiQueries[Math.floor(Math.random() * forYouProfile.geminiQueries.length)];
+                const gT = g.topic ? (g.topic.includes(' ') ? `"${g.topic}"` : `topic:${g.topic}`) : '';
+                const gL = g.language ? `language:${g.language}` : '';
+                const gS = g.stars ? (String(g.stars).startsWith('stars:') ? g.stars : `stars:${g.stars}`) : randStars();
+                queries.push({ q: `${gT} ${gL} ${gS} pushed:>${pushedDate} archived:false`.replace(/\s+/g, ' ').trim(), sort: 'stars' });
+            } else {
+                const rest = topicCandidates.filter(t => t !== pickedTopic);
+                const explore = rest.length ? rest[Math.floor(Math.random() * rest.length)] : pickedTopic;
+                const expClause = explore.includes(' ') ? `"${explore}"` : explore;
+                queries.push({ q: `${expClause} ${randStars()} pushed:>${pushedDate} archived:false`.replace(/\s+/g, ' ').trim(), sort: 'updated' });
+            }
+            return queries;
+        };
+
+        const rankForYouCandidates = (candidates, starredIds) => {
+            pruneSeenIds();
+            const seen = forYouProfile.seenIds || {};
+            const uniq = new Map();
+            candidates.forEach(r => {
+                if (!r || !r.id || r.archived || starredIds.has(r.id) || seen[r.id] || uniq.has(r.id)) return;
+                uniq.set(r.id, r);
+            });
+            const pool = Array.from(uniq.values());
+            if (pool.length <= 1) return pool;
+
+            const topicDraws = {}, langDraws = {};
+            const getTopicDraw = t => (topicDraws[t] ??= sampleBeta(forYouProfile.topicArms?.[t]?.alpha || 1, forYouProfile.topicArms?.[t]?.beta || 1));
+            const getLangDraw = l => (langDraws[l] ??= sampleBeta(forYouProfile.languageArms?.[l]?.alpha || 1, forYouProfile.languageArms?.[l]?.beta || 1));
+
+            const rel = {}, nov = {}, sigCache = {};
+            const nowMs = Date.now();
+            pool.forEach(r => {
+                const sigs = (sigCache[r.id] = extractRepoSignals(r));
+                const tScore = sigs.length ? sigs.reduce((s, t) => s + getTopicDraw(t), 0) / sigs.length : 0.5;
+                const lang = (r.language || '').trim().toLowerCase();
+                const lScore = lang ? getLangDraw(lang) : 0.5;
+                const cCount = Number(forYouProfile.coStarScores?.[r.id] || 0);
+                const cScore = cCount > 0 ? Math.min(cCount, 5) / 5.0 : 0.0;
+                const days = r.pushed_at || r.updated_at ? (nowMs - new Date(r.pushed_at || r.updated_at).getTime()) / 86400000 : 120;
+                const fresh = days <= 30 ? 1.0 : days <= 90 ? 0.85 : days <= 180 ? 0.65 : days <= 365 ? 0.4 : 0.2;
+                const ownerPen = Math.min((forYouProfile.dislikedOwners?.[(r.owner?.login || '').toLowerCase()] || 0) * 0.25, 0.75);
+                rel[r.id] = 0.45 * tScore + 0.25 * lScore + 0.20 * cScore + 0.10 * fresh - ownerPen;
+                const avgTrials = sigs.length ? sigs.reduce((s, t) => s + ((forYouProfile.topicArms?.[t]?.alpha || 1) + (forYouProfile.topicArms?.[t]?.beta || 1)), 0) / sigs.length : 2.0;
+                nov[r.id] = 1.0 / (1.0 + Math.log(1.0 + avgTrials));
+            });
+
+            const sim = (a, b) => {
+                const sameOwner = (a.owner?.login || '').toLowerCase() === (b.owner?.login || '').toLowerCase() ? 1 : 0;
+                const sameLang = a.language && b.language && a.language.toLowerCase() === b.language.toLowerCase() ? 1 : 0;
+                const sA = new Set(sigCache[a.id] || []), sB = new Set(sigCache[b.id] || []);
+                let inter = 0; sA.forEach(x => { if (sB.has(x)) inter++; });
+                const union = sA.size + sB.size - inter;
+                return 0.5 * sameLang + 0.35 * (union > 0 ? inter / union : 0) + 0.15 * sameOwner;
+            };
+
+            const selected = [];
+            const remaining = [...pool];
+            while (remaining.length > 0) {
+                const isWildcard = selected.length > 0 && (selected.length + 1) % 6 === 0;
+                const win = selected.slice(-4);
+                let bestIdx = 0, bestScore = -Infinity;
+                for (let i = 0; i < remaining.length; i++) {
+                    const cand = remaining[i];
+                    let maxS = 0;
+                    for (const prev of win) { const s = sim(cand, prev); if (s > maxS) maxS = s; }
+                    const score = isWildcard ? (0.55 * nov[cand.id] + 0.45 * rel[cand.id] - 0.35 * maxS) : (MMR_LAMBDA * rel[cand.id] - (1 - MMR_LAMBDA) * maxS);
+                    if (score > bestScore) { bestScore = score; bestIdx = i; }
+                }
+                selected.push(remaining.splice(bestIdx, 1)[0]);
+            }
+            return selected;
+        };
 
         // --- DOM Elements ---
         const cardContainer = document.getElementById('card-container');
@@ -569,20 +885,47 @@
             }
             isLoading = true;
             try {
-                const params = mode === 'random' ? getChaosParams() : getTrendingParams();
-                const res = await fetchGithub(`https://api.github.com/search/repositories?q=${encodeURIComponent(params.q)}&sort=${params.sort}&order=desc&per_page=30&page=${page}`);
-                if (!res.ok) {
-                    if (res.status === 403 && repos.length === 0) {
-                        showToast("Mode Démo (Rate Limit GitHub) — Ajoutez un token dans ⚙️ pour le live");
-                        repos = [...FALLBACK_REPOS];
-                        renderCurrentCard();
-                        return;
-                    }
-                    throw new Error(res.status === 403 ? "LIMIT" : "ERR");
-                }
-                const data = await res.json();
                 const starredIds = new Set((ghToken ? remoteStars : localVault).map(r => r.id));
-                const filtered = data.items.filter(r => !starredIds.has(r.id)).sort(() => mode === 'random' ? Math.random() - 0.5 : 0);
+                const existingIds = new Set(repos.map(r => r.id));
+                let filtered = [];
+                if (mode === 'random') {
+                    const vaultSource = ghToken ? remoteStars : localVault;
+                    seedForYouProfile(vaultSource);
+                    refreshCoStarringInBackground(vaultSource);
+                    refreshGeminiForYouQueries();
+                    const queries = buildForYouQueries();
+                    const candidates = [...(forYouProfile.coStarCandidates || [])];
+                    for (const qObj of queries) {
+                        const res = await fetchGithub(`https://api.github.com/search/repositories?q=${encodeURIComponent(qObj.q)}&sort=${qObj.sort}&order=desc&per_page=25&page=${page}`);
+                        if (!res.ok) {
+                            if (res.status === 403 && repos.length === 0 && candidates.length === 0) {
+                                showToast("Mode Démo (Rate Limit GitHub) — Ajoutez un token dans ⚙️ pour le live");
+                                repos = [...FALLBACK_REPOS];
+                                renderCurrentCard();
+                                return;
+                            }
+                            if (res.status === 403) throw new Error("LIMIT");
+                            continue;
+                        }
+                        const data = await res.json();
+                        if (Array.isArray(data.items)) candidates.push(...data.items);
+                    }
+                    filtered = rankForYouCandidates(candidates, new Set([...starredIds, ...existingIds]));
+                } else {
+                    const params = getTrendingParams();
+                    const res = await fetchGithub(`https://api.github.com/search/repositories?q=${encodeURIComponent(params.q)}&sort=${params.sort}&order=desc&per_page=30&page=${page}`);
+                    if (!res.ok) {
+                        if (res.status === 403 && repos.length === 0) {
+                            showToast("Mode Démo (Rate Limit GitHub) — Ajoutez un token dans ⚙️ pour le live");
+                            repos = [...FALLBACK_REPOS];
+                            renderCurrentCard();
+                            return;
+                        }
+                        throw new Error(res.status === 403 ? "LIMIT" : "ERR");
+                    }
+                    const data = await res.json();
+                    filtered = data.items.filter(r => !r.archived && !starredIds.has(r.id) && !existingIds.has(r.id));
+                }
                 repos = [...repos, ...filtered];
                 if (repos.length === 0) {
                     repos = [...FALLBACK_REPOS];
@@ -813,12 +1156,25 @@
                         <button onclick="openAnalyzer('${repo.id}')" class="flex-1 py-3.5 glass-btn rounded-xl text-white font-semibold text-xs flex items-center justify-center gap-2">
                             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg> Chat AI
                         </button>
-                        <a href="${repo.html_url}" target="_blank" class="flex-1 block text-center py-3.5 bg-white text-black rounded-xl font-bold text-xs hover:bg-white/90 transition-all flex items-center justify-center gap-2">
+                        <a href="${repo.html_url}" target="_blank" onclick="recordForYouFeedback(repos[currentIndex], 'openRepo')" class="flex-1 block text-center py-3.5 bg-white text-black rounded-xl font-bold text-xs hover:bg-white/90 transition-all flex items-center justify-center gap-2">
                             Open Repo <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>
                         </a>
                     </div>
                 </div>
             `;
+            cardShownAt = Date.now();
+            readmeReadReportedForId = null;
+            const scrollEl = cardContainer.querySelector('.scrollable-content');
+            if (scrollEl) {
+                scrollEl.addEventListener('scroll', () => {
+                    if (readmeReadReportedForId === repo.id) return;
+                    const maxScroll = scrollEl.scrollHeight - scrollEl.clientHeight;
+                    if (maxScroll > 120 && scrollEl.scrollTop / maxScroll > 0.35) {
+                        readmeReadReportedForId = repo.id;
+                        recordForYouFeedback(repo, 'readmeRead');
+                    }
+                }, { passive: true });
+            }
             if (!readmeCache[repo.id]) fetchReadme(repo);
             const fb = document.getElementById('feedback');
             fb.className = "hidden absolute top-1/2 -translate-y-1/2 z-50 px-8 py-4 rounded-full font-bold text-2xl tracking-widest pointer-events-none transition-all duration-200";
@@ -911,15 +1267,26 @@
 
         window.completeSwipe = async (dir) => {
             const card = document.querySelector('.active-card'); if (!card) return;
-            swipeHistory.push({ index: currentIndex, direction: dir, repo: repos[currentIndex] }); updateUndoButton();
+            const activeRepo = repos[currentIndex];
+            const dwellMs = Date.now() - cardShownAt;
+            swipeHistory.push({ index: currentIndex, direction: dir, repo: activeRepo }); updateUndoButton();
             card.style.transition = "transform 0.3s ease-in"; card.style.transform = `translate(${dir === 'right' ? 800 : -800}px, 0) rotate(${dir === 'right' ? 20 : -20}deg)`;
-            if (dir === 'right') await toggleStar(repos[currentIndex], 'star');
+            if (dir === 'right') {
+                recordForYouFeedback(activeRepo, 'star');
+                await toggleStar(activeRepo, 'star');
+            } else {
+                recordForYouFeedback(activeRepo, dwellMs < 2000 ? 'skipFast' : 'skipSlow');
+            }
             setTimeout(() => { currentIndex++; if (currentIndex >= repos.length - 8 && mode !== 'search') { page++; fetchTrendingRepos(); } renderCurrentCard(); }, 150);
         };
 
         window.undoLastSwipe = async () => {
             if (swipeHistory.length === 0) return;
             const lastAction = swipeHistory.pop(); updateUndoButton();
+            if (lastAction.repo && forYouProfile.seenIds) {
+                delete forYouProfile.seenIds[lastAction.repo.id];
+                saveForYouProfile();
+            }
             if (lastAction.direction === 'right') await toggleStar(lastAction.repo, 'unstar');
             currentIndex = lastAction.index; renderCurrentCard(true);
         };
@@ -977,6 +1344,12 @@
             geminiModel = modelSelect.value || "gemini-1.5-flash";
             localStorage.setItem('gs_gh_token', ghToken); localStorage.setItem('gs_gemini_key', geminiKey); localStorage.setItem('gs_gemini_model', geminiModel);
             showToast("Settings saved."); configModal.classList.add('hidden'); fetchTrendingRepos(true);
+        };
+        document.getElementById('reset-for-you-btn').onclick = () => {
+            if (!confirm('Réinitialiser vos préférences apprises « Pour toi » et l\'historique des dépôts déjà vus ? (Vos clés API et votre Coffre seront conservés.)')) return;
+            forYouProfile = createEmptyForYouProfile();
+            localStorage.removeItem(FOR_YOU_STORAGE_KEY);
+            showToast('Profil « Pour toi » réinitialisé.');
         };
         document.getElementById('clear-config').onclick = () => { localStorage.removeItem('gs_gh_token'); localStorage.removeItem('gs_gemini_key'); localStorage.removeItem('gs_gemini_model'); window.location.reload(); };
 
@@ -1134,6 +1507,7 @@
             const repo = (ghToken ? remoteStars : localVault).find(r => r.id == repoId) || repos[currentIndex];
             if (!repo) return;
             if (!geminiKey) { showToast("API Key required for Analyzer.", true); document.getElementById('btn-config').click(); return; }
+            recordForYouFeedback(repo, 'aiChat');
             
             viewAnalyzer.classList.remove('hidden');
             document.getElementById('analyzer-title').innerText = `${repo.owner.login}/${repo.name}`;
