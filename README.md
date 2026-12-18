@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Flutter-3.47.7-02569B?logo=flutter&logoColor=white" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.13.5-0175C2?logo=dart&logoColor=white" alt="Dart" />
   <img src="https://img.shields.io/badge/Design-Liquid%20Glass-4F46E5" alt="Liquid Glass" />
-  <img src="https://img.shields.io/badge/Tests-30%2F30%20Passing-34D399" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-38%2F38%20Passing-34D399" alt="Tests" />
 </p>
 
 ---
@@ -51,7 +51,7 @@
 * **👆 Mécanique de Swipe & Undo** : glissez à droite pour étoiler (synchronisé GitHub ou Coffre local), à gauche pour passer, et annulez instantanément (avec retrait d'étoile automatique).
 * **📖 README natif préchargé** : rendu Markdown complet avec réécriture automatique des images/liens relatifs, préchargement des 3 dépôts suivants et secours hors quota API via `raw.githubusercontent.com`.
 * **🧠 Repo Analyzer (Gemini)** : scanne l'arborescence GitHub, priorise les 15 fichiers clés et ouvre un chat technique Markdown directement sur le code source.
-* **🎲 Modes de Découverte** : *Tendances* (`J-30`), *Random Chaos* (basé sur votre *Chaos Matrix*) et *Search Hub* (`owner/repo` ou détection automatique de 25+ langages).
+* **🎲 Modes de Découverte** : *Tendances* (`J-30`), **« Pour toi »** (recommandation personnalisée 3 paliers : *Thompson Sampling* + signaux implicites + *Co-starring* GitHub + expansion Gemini + diversité *MMR*) et *Search Hub* (`owner/repo` ou détection automatique de 25+ langages).
 * **🏷️ Chaos Matrix & Scan IA** : gérez vos tags de découverte et lancez un scan de votre profil (via Gemini ou extracteur sémantique 100 % hors-ligne).
 * **🔒 Persistance Zéro-Perte & Sécurité** : Token GitHub et clé Gemini chiffrés dans Android Keystore (`FlutterSecureStorage`), stockage local atomique (`.tmp` + `rename` + `.prev.json`) avec *Anti-Wipe Shield*.
 
