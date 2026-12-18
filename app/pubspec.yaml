@@ -1,7 +1,7 @@
 name: gitswipe
 description: "GitSwipe — Application Android Flutter Liquid Glass pour découvrir, swiper, étoiler et analyser des dépôts GitHub avec Gemini."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.11.0

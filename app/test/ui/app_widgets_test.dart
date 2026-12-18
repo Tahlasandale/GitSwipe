@@ -159,4 +159,28 @@ void main() {
 
     expect(find.text('Explique architecture'), findsOneWidget);
   });
+
+  testWidgets('Pour toi mode loads ranked feed and Settings resets For You profile',
+      (tester) async {
+    final app = await _buildTestApp();
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('nav_for_you')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('btn_swipe_save')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('nav_settings')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('settings_reset_for_you_btn')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings_reset_for_you_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Réinitialiser le profil Pour toi'), findsOneWidget);
+    await tester.tap(find.text('Réinitialiser'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profil « Pour toi » réinitialisé.'), findsOneWidget);
+  });
 }

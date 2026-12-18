@@ -10,6 +10,7 @@ import 'package:gitswipe/core/api/github_api_client.dart';
 import 'package:gitswipe/core/domain/repo_file_prioritizer.dart';
 import 'package:gitswipe/core/models/app_settings.dart';
 import 'package:gitswipe/core/models/github_repo.dart';
+import 'package:gitswipe/core/recommendation/for_you_profile.dart';
 import 'package:gitswipe/core/storage/atomic_json_store.dart';
 import 'package:gitswipe/core/storage/secret_store.dart';
 import 'package:gitswipe/providers/app_providers.dart';
@@ -80,6 +81,22 @@ cd ${repo.name}
   @override
   Future<String> fetchBlobContent(String blobUrl, {String? token}) async =>
       'fn main() { println!("Hello GitSwipe"); }';
+
+  @override
+  Future<List<String>> fetchStargazers(
+    GitHubRepo repo, {
+    required String token,
+    int perPage = 10,
+  }) async =>
+      const [];
+
+  @override
+  Future<List<GitHubRepo>> fetchUserPublicStarred(
+    String username, {
+    required String token,
+    int perPage = 20,
+  }) async =>
+      const [];
 }
 
 class _DemoGeminiApi implements GeminiApiClient {
@@ -102,6 +119,16 @@ class _DemoGeminiApi implements GeminiApiClient {
     required List<GitHubRepo> repos,
   }) async =>
       const ['rust', 'cli', 'wasm', 'tui'];
+
+  @override
+  Future<List<ForYouQuerySpec>> suggestForYouQueries({
+    required String apiKey,
+    required String model,
+    required List<RepoSignalSummary> likes,
+    required List<RepoSignalSummary> dislikes,
+    required List<String> tags,
+  }) async =>
+      const [];
 }
 
 Future<void> _loadFontFamily(String family, List<String> paths) async {

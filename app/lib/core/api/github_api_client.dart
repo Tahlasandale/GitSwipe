@@ -38,6 +38,18 @@ abstract class GitHubApiClient {
   Future<List<GitTreeEntry>> fetchRepoTree(GitHubRepo repo, {String? token});
 
   Future<String> fetchBlobContent(String blobUrl, {String? token});
+
+  Future<List<String>> fetchStargazers(
+    GitHubRepo repo, {
+    required String token,
+    int perPage = 10,
+  });
+
+  Future<List<GitHubRepo>> fetchUserPublicStarred(
+    String username, {
+    required String token,
+    int perPage = 20,
+  });
 }
 
 class DioGitHubApiClient implements GitHubApiClient {
@@ -225,5 +237,42 @@ class DioGitHubApiClient implements GitHubApiClient {
     if (cleanB64.isEmpty) return '';
     final bytes = base64Decode(cleanB64);
     return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  @override
+  Future<List<String>> fetchStargazers(
+    GitHubRepo repo, {
+    required String token,
+    int perPage = 10,
+  }) async {
+    final res = await _dio.get<List<dynamic>>(
+      'https://api.github.com/repos/${repo.ownerLogin}/${repo.name}/stargazers',
+      queryParameters: {'per_page': perPage},
+      options: _authOptions(token: token),
+    );
+    if (res.statusCode != 200 || res.data == null) return const [];
+    return res.data!
+        .whereType<Map<String, dynamic>>()
+        .map((u) => (u['login'] as String?) ?? '')
+        .where((login) => login.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<List<GitHubRepo>> fetchUserPublicStarred(
+    String username, {
+    required String token,
+    int perPage = 20,
+  }) async {
+    final res = await _dio.get<List<dynamic>>(
+      'https://api.github.com/users/$username/starred',
+      queryParameters: {'per_page': perPage},
+      options: _authOptions(token: token),
+    );
+    if (res.statusCode != 200 || res.data == null) return const [];
+    return res.data!
+        .whereType<Map<String, dynamic>>()
+        .map(GitHubRepo.fromJson)
+        .toList();
   }
 }

@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gitswipe/core/api/fallback_repos.dart';
@@ -7,12 +5,15 @@ import 'package:gitswipe/core/api/github_api_client.dart';
 import 'package:gitswipe/core/domain/search_query_builder.dart';
 import 'package:gitswipe/core/models/github_repo.dart';
 import 'package:gitswipe/core/models/swipe_action.dart';
+import 'package:gitswipe/core/recommendation/for_you_engine.dart';
+import 'package:gitswipe/core/recommendation/for_you_profile.dart';
 import 'package:gitswipe/providers/app_providers.dart';
 import 'package:gitswipe/providers/chaos_tags_provider.dart';
+import 'package:gitswipe/providers/for_you_profile_provider.dart';
 import 'package:gitswipe/providers/settings_provider.dart';
 import 'package:gitswipe/providers/vault_provider.dart';
 
-enum DiscoverMode { trending, random, search }
+enum DiscoverMode { trending, forYou, search }
 
 @immutable
 class DiscoverState {
@@ -84,6 +85,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
 
   final Ref _ref;
   final Set<int> _fetchingReadmeIds = {};
+  DateTime _cardShownAt = DateTime.now();
 
   Future<void> loadFeed({
     DiscoverMode? mode,
@@ -105,30 +107,35 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
 
     try {
       final token = _ref.read(settingsProvider).githubToken;
-      final tags = _ref.read(chaosTagsProvider).tags;
-      final params = targetMode == DiscoverMode.random
-          ? SearchQueryBuilder.buildChaosParams(tags)
-          : SearchQueryBuilder.buildTrendingParams();
-
-      final fetched = await _ref.read(githubApiProvider).searchRepositories(
-            query: params.query,
-            sort: params.sort,
-            perPage: 30,
-            page: nextPage,
-            token: token,
-          );
-
       final starredIds = _ref.read(vaultProvider).starredIds;
       final existingIds = state.repos.map((r) => r.id).toSet();
-      final filtered = fetched
-          .where((r) => !starredIds.contains(r.id) && !existingIds.contains(r.id))
-          .toList();
+      List<GitHubRepo> nextBatch;
 
-      if (targetMode == DiscoverMode.random) {
-        filtered.shuffle(Random());
+      if (targetMode == DiscoverMode.forYou) {
+        nextBatch = await _fetchForYouBatch(
+          token: token,
+          page: nextPage,
+          starredIds: starredIds,
+          existingIds: existingIds,
+        );
+      } else {
+        final params = SearchQueryBuilder.buildTrendingParams();
+        final fetched = await _ref.read(githubApiProvider).searchRepositories(
+              query: params.query,
+              sort: params.sort,
+              perPage: 30,
+              page: nextPage,
+              token: token,
+            );
+        nextBatch = fetched
+            .where((r) =>
+                !r.archived &&
+                !starredIds.contains(r.id) &&
+                !existingIds.contains(r.id))
+            .toList();
       }
 
-      var merged = [...state.repos, ...filtered];
+      var merged = [...state.repos, ...nextBatch];
       var demo = state.isDemoMode;
       if (merged.isEmpty) {
         merged = List<GitHubRepo>.from(kFallbackRepos);
@@ -140,6 +147,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
         isLoading: false,
         isDemoMode: demo,
       );
+      _cardShownAt = DateTime.now();
       _prefetchCurrentAndNext();
     } on GitHubRateLimitException {
       if (state.repos.isEmpty) {
@@ -150,6 +158,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
           errorMessage:
               'Mode Démo (Limite API GitHub) — Ajoutez un token dans Paramètres',
         );
+        _cardShownAt = DateTime.now();
         _prefetchCurrentAndNext();
       } else {
         state = state.copyWith(
@@ -165,6 +174,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
           isDemoMode: true,
           errorMessage: 'Mode Démo hors-ligne — Vérifiez votre connexion',
         );
+        _cardShownAt = DateTime.now();
         _prefetchCurrentAndNext();
       } else {
         state = state.copyWith(
@@ -173,6 +183,52 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
         );
       }
     }
+  }
+
+  Future<List<GitHubRepo>> _fetchForYouBatch({
+    required String token,
+    required int page,
+    required Set<int> starredIds,
+    required Set<int> existingIds,
+  }) async {
+    final vaultRepos = _ref.read(vaultProvider).items;
+    final tags = _ref.read(chaosTagsProvider).tags;
+    final profileNotifier = _ref.read(forYouProfileProvider.notifier);
+
+    await profileNotifier.seedFromVaultAndTags(
+      vaultRepos: vaultRepos,
+      chaosTags: tags,
+    );
+
+    // Non-blocking Tier 2 (Co-starring) and Tier 3 (Gemini query expansion)
+    profileNotifier.refreshCoStarringInBackground(vaultRepos);
+    profileNotifier.refreshGeminiQueriesInBackground(tags);
+
+    final profile = _ref.read(forYouProfileProvider);
+    final queries = ForYouEngine.buildForYouQueries(profile, tags);
+    final api = _ref.read(githubApiProvider);
+
+    final candidates = <GitHubRepo>[
+      ...profile.coStarCandidates,
+    ];
+
+    for (final q in queries) {
+      final fetched = await api.searchRepositories(
+        query: q.query,
+        sort: q.sort,
+        perPage: 25,
+        page: page,
+        token: token,
+      );
+      candidates.addAll(fetched);
+    }
+
+    final ranked = ForYouEngine.rankCandidates(
+      candidates,
+      profile,
+      starredIds: {...starredIds, ...existingIds},
+    );
+    return ranked;
   }
 
   Future<void> executeSearch(String rawQuery) async {
@@ -198,6 +254,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
         final direct = await api.getRepository(trimmed, token: token);
         if (direct != null) {
           state = state.copyWith(repos: [direct], isLoading: false);
+          _cardShownAt = DateTime.now();
           _prefetchCurrentAndNext();
           return;
         }
@@ -230,6 +287,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
       }
 
       state = state.copyWith(repos: results, isLoading: false);
+      _cardShownAt = DateTime.now();
       _prefetchCurrentAndNext();
     } on GitHubRateLimitException {
       state = state.copyWith(
@@ -248,6 +306,7 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
     final repo = state.currentRepo;
     if (repo == null) return;
 
+    final dwellMs = DateTime.now().difference(_cardShownAt).inMilliseconds;
     final action = SwipeAction(
       index: state.currentIndex,
       direction: direction,
@@ -260,9 +319,16 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
       currentIndex: nextIndex,
       swipeHistory: nextHistory,
     );
+    _cardShownAt = DateTime.now();
 
+    final profileNotifier = _ref.read(forYouProfileProvider.notifier);
     if (direction == SwipeDirection.right) {
+      await profileNotifier.recordFeedback(repo, FeedbackSignal.star);
       await _ref.read(vaultProvider.notifier).star(repo);
+    } else {
+      final signal =
+          dwellMs < 2000 ? FeedbackSignal.skipFast : FeedbackSignal.skipSlow;
+      await profileNotifier.recordFeedback(repo, signal);
     }
 
     if (nextIndex >= state.repos.length - 8 &&
@@ -285,7 +351,9 @@ class DiscoverNotifier extends StateNotifier<DiscoverState> {
       swipeHistory: remaining,
       undoAnimationToken: state.undoAnimationToken + 1,
     );
+    _cardShownAt = DateTime.now();
 
+    await _ref.read(forYouProfileProvider.notifier).undoSeen(last.repo.id);
     if (last.direction == SwipeDirection.right) {
       await _ref.read(vaultProvider.notifier).unstar(last.repo);
     }

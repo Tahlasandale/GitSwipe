@@ -13,6 +13,9 @@ class GitHubRepo {
     this.stargazersCount = 0,
     this.language,
     this.updatedAt,
+    this.pushedAt,
+    this.topics = const [],
+    this.archived = false,
     this.defaultBranch = 'main',
   });
 
@@ -26,6 +29,9 @@ class GitHubRepo {
   final int stargazersCount;
   final String? language;
   final DateTime? updatedAt;
+  final DateTime? pushedAt;
+  final List<String> topics;
+  final bool archived;
   final String defaultBranch;
 
   String get formattedStars {
@@ -51,6 +57,14 @@ class GitHubRepo {
     final htmlUrl =
         (json['html_url'] as String?) ?? 'https://github.com/$fullName';
     final rawUpdated = json['updated_at'] as String?;
+    final rawPushed = json['pushed_at'] as String?;
+    final rawTopics = json['topics'];
+    final topics = rawTopics is List
+        ? rawTopics
+            .map((e) => e.toString().trim().toLowerCase())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : const <String>[];
 
     return GitHubRepo(
       id: (json['id'] as num?)?.toInt() ?? 0,
@@ -63,6 +77,9 @@ class GitHubRepo {
       stargazersCount: (json['stargazers_count'] as num?)?.toInt() ?? 0,
       language: json['language'] as String?,
       updatedAt: rawUpdated != null ? DateTime.tryParse(rawUpdated) : null,
+      pushedAt: rawPushed != null ? DateTime.tryParse(rawPushed) : null,
+      topics: topics,
+      archived: json['archived'] == true,
       defaultBranch: (json['default_branch'] as String?)?.isNotEmpty == true
           ? json['default_branch'] as String
           : 'main',
@@ -82,6 +99,9 @@ class GitHubRepo {
         'stargazers_count': stargazersCount,
         'language': language,
         'updated_at': updatedAt?.toUtc().toIso8601String(),
+        'pushed_at': pushedAt?.toUtc().toIso8601String(),
+        'topics': topics,
+        'archived': archived,
         'default_branch': defaultBranch,
       };
 
@@ -99,6 +119,9 @@ class GitHubRepo {
         other.stargazersCount == stargazersCount &&
         other.language == language &&
         other.updatedAt == updatedAt &&
+        other.pushedAt == pushedAt &&
+        listEquals(other.topics, topics) &&
+        other.archived == archived &&
         other.defaultBranch == defaultBranch;
   }
 
@@ -114,6 +137,9 @@ class GitHubRepo {
         stargazersCount,
         language,
         updatedAt,
+        pushedAt,
+        Object.hashAll(topics),
+        archived,
         defaultBranch,
       );
 }

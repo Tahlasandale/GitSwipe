@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:gitswipe/core/models/github_repo.dart';
+import 'package:gitswipe/core/recommendation/for_you_profile.dart';
 
 abstract class GeminiApiClient {
   Future<List<String>> listModels({required String apiKey});
@@ -16,6 +17,14 @@ abstract class GeminiApiClient {
     required String apiKey,
     required String model,
     required List<GitHubRepo> repos,
+  });
+
+  Future<List<ForYouQuerySpec>> suggestForYouQueries({
+    required String apiKey,
+    required String model,
+    required List<RepoSignalSummary> likes,
+    required List<RepoSignalSummary> dislikes,
+    required List<String> tags,
   });
 }
 
@@ -117,6 +126,51 @@ class DioGeminiApiClient implements GeminiApiClient {
     final decoded = jsonDecode(match.group(0)!);
     if (decoded is List) {
       return decoded.map((e) => e.toString()).toList();
+    }
+    return const [];
+  }
+
+  @override
+  Future<List<ForYouQuerySpec>> suggestForYouQueries({
+    required String apiKey,
+    required String model,
+    required List<RepoSignalSummary> likes,
+    required List<RepoSignalSummary> dislikes,
+    required List<String> tags,
+  }) async {
+    final likedText = likes
+        .take(10)
+        .map((r) => '${r.fullName} (${r.language ?? '?'}): ${r.topics.join(', ')}')
+        .join('\n');
+    final dislikedText = dislikes
+        .take(10)
+        .map((r) => '${r.fullName} (${r.language ?? '?'}): ${r.topics.join(', ')}')
+        .join('\n');
+
+    final prompt =
+        'Based on this developer GitHub swipe history:\n'
+        'LIKED:\n$likedText\n'
+        'SKIPPED:\n$dislikedText\n'
+        'INTEREST TAGS: ${tags.take(15).join(', ')}\n'
+        'Suggest 4 fresh GitHub search combinations exploring adjacent niches while avoiding skipped patterns. '
+        'Return ONLY a raw JSON array of objects: '
+        '[{"topic":"lowercase-topic","language":"optional-lang","stars":"100..3000"}]';
+
+    final rawText = await generateContent(
+      apiKey: apiKey,
+      model: model,
+      prompt: prompt,
+    );
+    final match = RegExp(r'\[[\s\S]*?\]').firstMatch(rawText);
+    if (match == null) return const [];
+    final decoded = jsonDecode(match.group(0)!);
+    if (decoded is List) {
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(ForYouQuerySpec.fromJson)
+          .where((q) => (q.topic?.isNotEmpty == true) || (q.language?.isNotEmpty == true))
+          .take(4)
+          .toList();
     }
     return const [];
   }

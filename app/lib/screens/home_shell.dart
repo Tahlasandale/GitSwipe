@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gitswipe/core/models/github_repo.dart';
+import 'package:gitswipe/core/recommendation/for_you_profile.dart';
 import 'package:gitswipe/providers/analyzer_provider.dart';
 import 'package:gitswipe/providers/chaos_tags_provider.dart';
 import 'package:gitswipe/providers/discover_provider.dart';
+import 'package:gitswipe/providers/for_you_profile_provider.dart';
 import 'package:gitswipe/providers/settings_provider.dart';
 import 'package:gitswipe/providers/vault_provider.dart';
 import 'package:gitswipe/screens/analyzer/analyzer_screen.dart';
@@ -47,6 +49,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   Future<void> _boot() async {
     await ref.read(settingsProvider.notifier).load();
     await ref.read(chaosTagsProvider.notifier).load();
+    await ref.read(forYouProfileProvider.notifier).load();
     await ref.read(vaultProvider.notifier).load();
     await ref
         .read(discoverProvider.notifier)
@@ -71,6 +74,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       return;
     }
 
+    ref
+        .read(forYouProfileProvider.notifier)
+        .recordFeedback(repo, FeedbackSignal.aiChat);
     ref.read(analyzerProvider.notifier).openRepo(repo);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const AnalyzerScreen()),
@@ -164,16 +170,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       },
                     ),
                     _NavIconButton(
-                      key: const Key('nav_chaos'),
-                      tooltip: 'Aléatoire Chaos',
-                      icon: Icons.casino_outlined,
+                      key: const Key('nav_for_you'),
+                      tooltip: 'Pour toi',
+                      icon: Icons.auto_awesome_rounded,
                       active: _activeTab == _HomeTab.discover &&
-                          discoverMode == DiscoverMode.random,
+                          discoverMode == DiscoverMode.forYou,
                       onTap: () {
                         setState(() => _activeTab = _HomeTab.discover);
                         ref
                             .read(discoverProvider.notifier)
-                            .loadFeed(mode: DiscoverMode.random, reset: true);
+                            .loadFeed(mode: DiscoverMode.forYou, reset: true);
                       },
                     ),
                     Stack(

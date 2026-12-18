@@ -5,7 +5,7 @@ import 'package:gitswipe/core/models/github_repo.dart';
 import 'package:gitswipe/theme/gitswipe_theme.dart';
 import 'package:gitswipe/widgets/common/glass_container.dart';
 
-class RepoCard extends StatelessWidget {
+class RepoCard extends StatefulWidget {
   const RepoCard({
     super.key,
     required this.repo,
@@ -13,6 +13,7 @@ class RepoCard extends StatelessWidget {
     required this.onChatTap,
     required this.onOpenRepoTap,
     this.onLinkTap,
+    this.onReadmeDeepScroll,
     this.loadNetworkImages = true,
   });
 
@@ -21,10 +22,32 @@ class RepoCard extends StatelessWidget {
   final VoidCallback onChatTap;
   final VoidCallback onOpenRepoTap;
   final void Function(String url)? onLinkTap;
+  final VoidCallback? onReadmeDeepScroll;
   final bool loadNetworkImages;
 
   @override
+  State<RepoCard> createState() => _RepoCardState();
+}
+
+class _RepoCardState extends State<RepoCard> {
+  bool _reportedDeepScroll = false;
+
+  @override
+  void didUpdateWidget(covariant RepoCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repo.id != widget.repo.id) {
+      _reportedDeepScroll = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final repo = widget.repo;
+    final readmeMarkdown = widget.readmeMarkdown;
+    final onChatTap = widget.onChatTap;
+    final onOpenRepoTap = widget.onOpenRepoTap;
+    final onLinkTap = widget.onLinkTap;
+    final loadNetworkImages = widget.loadNetworkImages;
     final updatedStr = repo.updatedAt != null
         ? '${repo.updatedAt!.day.toString().padLeft(2, '0')}/${repo.updatedAt!.month.toString().padLeft(2, '0')}/${repo.updatedAt!.year}'
         : null;
@@ -115,7 +138,20 @@ class RepoCard extends StatelessWidget {
 
           // Scrollable content (Description + Badges + README)
           Expanded(
-            child: SingleChildScrollView(
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (notification) {
+                if (!_reportedDeepScroll &&
+                    widget.onReadmeDeepScroll != null &&
+                    notification.metrics.maxScrollExtent > 120 &&
+                    notification.metrics.pixels /
+                            notification.metrics.maxScrollExtent >
+                        0.35) {
+                  _reportedDeepScroll = true;
+                  widget.onReadmeDeepScroll!();
+                }
+                return false;
+              },
+              child: SingleChildScrollView(
               padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -221,12 +257,12 @@ class RepoCard extends StatelessWidget {
                     )
                   else
                     MarkdownBody(
-                      data: readmeMarkdown!,
+                      data: readmeMarkdown,
                       selectable: false,
                       styleSheet: GitSwipeTheme.markdownStyle(context),
                       onTapLink: (text, href, title) {
                         if (href != null && onLinkTap != null) {
-                          onLinkTap!(href);
+                          onLinkTap(href);
                         }
                       },
                       // ignore: deprecated_member_use
@@ -247,7 +283,8 @@ class RepoCard extends StatelessWidget {
                         );
                       },
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

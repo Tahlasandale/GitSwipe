@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gitswipe/providers/discover_provider.dart';
+import 'package:gitswipe/providers/for_you_profile_provider.dart';
 import 'package:gitswipe/providers/settings_provider.dart';
 import 'package:gitswipe/providers/vault_provider.dart';
 import 'package:gitswipe/screens/interests/chaos_matrix_sheet.dart';
@@ -84,6 +85,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Configuration enregistrée.')),
+    );
+  }
+
+  Future<void> _resetForYouProfile() async {
+    final confirmed = await showGlassConfirmDialog(
+      context,
+      title: 'Réinitialiser le profil Pour toi',
+      message:
+          'Efface vos préférences apprises (poids de recommandation et historique des dépôts déjà vus) sans toucher à vos clés API ni à votre Coffre.',
+      confirmLabel: 'Réinitialiser',
+    );
+    if (!confirmed) return;
+
+    await ref.read(forYouProfileProvider.notifier).resetProfile();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Profil « Pour toi » réinitialisé.')),
     );
   }
 
@@ -310,6 +328,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  key: const Key('settings_reset_for_you_btn'),
+                  onPressed: _resetForYouProfile,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white.withValues(alpha: 0.65),
+                  ),
+                  child: const Text('Réinitialiser le profil « Pour toi »'),
+                ),
+              ),
               SizedBox(
                 width: double.infinity,
                 child: TextButton(

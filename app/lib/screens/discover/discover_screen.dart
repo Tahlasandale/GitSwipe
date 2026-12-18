@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gitswipe/core/models/github_repo.dart';
 import 'package:gitswipe/core/models/swipe_action.dart';
+import 'package:gitswipe/core/recommendation/for_you_profile.dart';
 import 'package:gitswipe/providers/discover_provider.dart';
+import 'package:gitswipe/providers/for_you_profile_provider.dart';
 import 'package:gitswipe/providers/settings_provider.dart';
 import 'package:gitswipe/theme/gitswipe_theme.dart';
 import 'package:gitswipe/widgets/common/glass_container.dart';
@@ -184,7 +186,17 @@ class DiscoverScreen extends ConsumerWidget {
         readmeMarkdown: discover.readmeCache[repo.id],
         loadNetworkImages: loadNetworkImages,
         onChatTap: () => onOpenAnalyzer(repo),
-        onOpenRepoTap: () => onOpenUrl(repo.htmlUrl),
+        onOpenRepoTap: () {
+          ref
+              .read(forYouProfileProvider.notifier)
+              .recordFeedback(repo, FeedbackSignal.openRepo);
+          onOpenUrl(repo.htmlUrl);
+        },
+        onReadmeDeepScroll: () {
+          ref
+              .read(forYouProfileProvider.notifier)
+              .recordFeedback(repo, FeedbackSignal.readmeRead);
+        },
         onLinkTap: onOpenUrl,
       ),
     );

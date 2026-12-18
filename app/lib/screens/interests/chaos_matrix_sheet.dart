@@ -118,7 +118,7 @@ class _ChaosMatrixSheetState extends ConsumerState<ChaosMatrixSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Affinez l\'algorithme : définissez vos mots-clés pour le mode Aléatoire.',
+              'Affinez l\'algorithme : définissez vos centres d\'intérêt pour le mode « Pour toi ».',
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.white.withValues(alpha: 0.55),

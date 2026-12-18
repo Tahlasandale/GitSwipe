@@ -7,12 +7,14 @@ import 'package:gitswipe/core/domain/repo_file_prioritizer.dart';
 import 'package:gitswipe/core/models/chat_message.dart';
 import 'package:gitswipe/core/models/github_repo.dart';
 import 'package:gitswipe/core/models/swipe_action.dart';
+import 'package:gitswipe/core/recommendation/for_you_profile.dart';
 import 'package:gitswipe/core/storage/atomic_json_store.dart';
 import 'package:gitswipe/core/storage/secret_store.dart';
 import 'package:gitswipe/providers/analyzer_provider.dart';
 import 'package:gitswipe/providers/app_providers.dart';
 import 'package:gitswipe/providers/chaos_tags_provider.dart';
 import 'package:gitswipe/providers/discover_provider.dart';
+import 'package:gitswipe/providers/for_you_profile_provider.dart';
 import 'package:gitswipe/providers/settings_provider.dart';
 import 'package:gitswipe/providers/vault_provider.dart';
 
@@ -85,6 +87,22 @@ class FakeGitHubApiClient implements GitHubApiClient {
   Future<String> fetchBlobContent(String blobUrl, {String? token}) async {
     return 'content of $blobUrl';
   }
+
+  @override
+  Future<List<String>> fetchStargazers(
+    GitHubRepo repo, {
+    required String token,
+    int perPage = 10,
+  }) async =>
+      const ['dev_a', 'dev_b'];
+
+  @override
+  Future<List<GitHubRepo>> fetchUserPublicStarred(
+    String username, {
+    required String token,
+    int perPage = 20,
+  }) async =>
+      [kFallbackRepos[3], kFallbackRepos[4]];
 }
 
 class FakeGeminiApiClient implements GeminiApiClient {
@@ -113,6 +131,18 @@ class FakeGeminiApiClient implements GeminiApiClient {
     if (failTopics) throw Exception('boom');
     return ['wasm', 'neovim'];
   }
+
+  @override
+  Future<List<ForYouQuerySpec>> suggestForYouQueries({
+    required String apiKey,
+    required String model,
+    required List<RepoSignalSummary> likes,
+    required List<RepoSignalSummary> dislikes,
+    required List<String> tags,
+  }) async =>
+      const [
+        ForYouQuerySpec(topic: 'tui', language: 'rust', starsRange: '100..3000'),
+      ];
 }
 
 void main() {
@@ -242,5 +272,32 @@ void main() {
       afterChat.messages.last.text,
       contains('Réponse technique'),
     );
+  });
+
+  test('ForYou mode runs 3-tier pipeline, Co-starring, and resets cleanly',
+      () async {
+    await container.read(settingsProvider.notifier).saveConfig(
+          githubToken: 'ghp_test',
+          geminiApiKey: 'AIza_test',
+        );
+    await container.read(vaultProvider.notifier).star(kFallbackRepos[3]);
+
+    final discover = container.read(discoverProvider.notifier);
+    await discover.loadFeed(mode: DiscoverMode.forYou, reset: true);
+    expect(container.read(discoverProvider).mode, DiscoverMode.forYou);
+    expect(container.read(discoverProvider).repos, isNotEmpty);
+
+    // Swipe left updates seenIds and profile
+    final shown = container.read(discoverProvider).currentRepo!;
+    await discover.swipe(SwipeDirection.left);
+    expect(
+      container.read(forYouProfileProvider).seenIds.containsKey(shown.id),
+      isTrue,
+    );
+
+    // Reset For You profile clears seenIds without touching secrets or vault
+    await container.read(forYouProfileProvider.notifier).resetProfile();
+    expect(container.read(forYouProfileProvider).seenIds, isEmpty);
+    expect(container.read(settingsProvider).hasGitHubToken, isTrue);
   });
 }
